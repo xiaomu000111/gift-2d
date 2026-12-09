@@ -3176,12 +3176,12 @@ window.FW.SHADERS = {};</script>
   const quality = FW.Quality.detect();
   const forced = (location.search.match(/[?&]quality=(ultra|high|mid|low)/) || [])[1];
 
-  // dpr 是上限，maxPixels 是像素预算：手机小屏走满 2–3 倍，大屏封顶 4K
+  // dpr 上限统一 3（手机 3 倍屏可点对点），档位只控制粒子量，像素预算封顶 4K
   const TIERS = {
     ultra: { cap: 50000, density: 0.26, dpr: 3.0, maxPixels: 8.3e6 },
     high: { cap: 34000, density: 0.22, dpr: 3.0, maxPixels: 8.3e6 },
-    mid: { cap: 22000, density: 0.17, dpr: 2.5, maxPixels: 4.2e6 },
-    low: { cap: 11000, density: 0.12, dpr: 2.0, maxPixels: 2.6e6 },
+    mid: { cap: 22000, density: 0.17, dpr: 3.0, maxPixels: 4.6e6 },
+    low: { cap: 11000, density: 0.12, dpr: 3.0, maxPixels: 3.4e6 },
   };
 
   const tier = TIERS[forced] || TIERS[quality.tier] || TIERS.high;
