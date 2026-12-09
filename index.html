@@ -723,8 +723,8 @@ window.FW.SHADERS = {};</script>
     size, drag, gravity, seed, flags
   ) {
     // 画质分层：低档位按比例抽稀
-    // 升空弹（flags=2）不参与抽稀，否则整束可能被随机丢掉
-    if (FW.density < 1 && !(flags > 1.5 && flags < 2.5) && Math.random() > FW.density) return;
+    // flags>=2（升空核、弹道余烬）不参与抽稀，否则整束可能被随机丢掉
+    if (FW.density < 1 && flags < 1.5 && Math.random() > FW.density) return;
 
     const o = this.head * FLOATS;
     const d = this.data;
@@ -2343,13 +2343,32 @@ window.FW.SHADERS = {};</script>
     const vy = (height - 1.2) / ascent;
     this.ps.push(
       t, ascent, x, 1.2, z, 0, vy, 0,
-      4.4, 3.1, 1.25, 0.26, 0.0, 0.0, Math.random(), 2
+      4.4, 3.1, 1.25, 0.34, 0.0, 0.0, Math.random(), 2
     );
     // 极淡外晕，让亮核不至于像一颗孤立的点
     this.ps.push(
       t, ascent, x, 1.2, z, 0, vy, 0,
       0.50, 0.34, 0.14, 0.80, 0.0, 0.0, Math.random(), 2
     );
+
+    // 弹道：余烬按飞行进度逐颗生成，每颗留在原地缓慢上浮再熄灭。
+    // 生成时刻分散，开场不会出现整条路径的粒子团；flags 3 豁免抽稀。
+    const puffs = 26;
+    for (let i = 1; i <= puffs; i++) {
+      const pt = t + (i / (puffs + 1)) * ascent;
+      const py = 1.2 + vy * (pt - t);
+      const spark = Math.random() < 0.2;
+      this.ps.push(
+        pt, 0.34 + Math.random() * 0.18,
+        x + (Math.random() - 0.5) * 0.14,
+        py + (Math.random() - 0.5) * 0.14,
+        z + (Math.random() - 0.5) * 0.14,
+        0, 0.5 + Math.random() * 0.8, 0,
+        spark ? 2.6 : 2.7, spark ? 2.7 : 1.8, spark ? 2.8 : 0.75,
+        0.15 + Math.random() * 0.07,
+        0.0, 0.02, Math.random(), 3
+      );
+    }
 
     FW.Shapes.fire(this.ps, {
       type: type,
@@ -2546,8 +2565,8 @@ window.FW.SHADERS = {};</script>
     r, g, b,
     size, drag, gravity, seed, flags
   ) {
-    // 升空弹（flags=2）不参与抽稀，否则整束可能被随机丢掉
-    if (FW.density < 1 && !(flags > 1.5 && flags < 2.5) && Math.random() > FW.density) return;
+    // flags>=2（升空核、弹道余烬）不参与抽稀，否则整束可能被随机丢掉
+    if (FW.density < 1 && flags < 1.5 && Math.random() > FW.density) return;
 
     const i = this.head;
     const o = i * FLOATS;
@@ -2636,8 +2655,8 @@ window.FW.SHADERS = {};</script>
     const out = [];
     for (let i = 0; i < PALETTE.length; i++) {
       const c = document.createElement('canvas');
-      c.width = 64;
-      c.height = 64;
+      c.width = 128;
+      c.height = 128;
       const g = c.getContext('2d');
       const n = PAL_NORM[i];
       const r = Math.round(Math.pow(n[0], 0.85) * 255);
@@ -2645,14 +2664,14 @@ window.FW.SHADERS = {};</script>
       const b = Math.round(Math.pow(n[2], 0.85) * 255);
 
       // 只有极小的白热核心，主体保持本色，避免加法叠加后整团发白
-      const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
       grd.addColorStop(0, 'rgba(255,255,255,1)');
       grd.addColorStop(0.09, 'rgba(255,252,246,0.92)');
       grd.addColorStop(0.22, 'rgba(' + r + ',' + gg + ',' + b + ',0.88)');
       grd.addColorStop(0.48, 'rgba(' + r + ',' + gg + ',' + b + ',0.30)');
       grd.addColorStop(1, 'rgba(' + r + ',' + gg + ',' + b + ',0)');
       g.fillStyle = grd;
-      g.fillRect(0, 0, 64, 64);
+      g.fillRect(0, 0, 128, 128);
       out.push(c);
     }
     return out;
@@ -2678,6 +2697,8 @@ window.FW.SHADERS = {};</script>
     this.horizon = h * 0.74;
     this.cy = this.horizon;
     this.focal = h * 0.95;
+    // 单颗粒子的最大像素尺寸随分辨率缩放，4K 下不会被旧上限卡小
+    this.maxSize = h * 0.2;
 
     this.drawBackground();
   };
@@ -2831,7 +2852,7 @@ window.FW.SHADERS = {};</script>
       const sx = cx + px * s;
       const sy = cy - py * s;
 
-      const sizePx = Math.min(180, Math.max(1.2, data[o + 11] * s * 2.05));
+      const sizePx = Math.min(this.maxSize, Math.max(1.2, data[o + 11] * s * 2.05));
       if (sx < -sizePx || sx > w + sizePx || sy < -sizePx || sy > h + sizePx) continue;
 
       const flags = data[o + 15];
@@ -3155,15 +3176,19 @@ window.FW.SHADERS = {};</script>
   const quality = FW.Quality.detect();
   const forced = (location.search.match(/[?&]quality=(ultra|high|mid|low)/) || [])[1];
 
+  // dpr 是上限，maxPixels 是像素预算：手机小屏走满 2–3 倍，大屏封顶 4K
   const TIERS = {
-    ultra: { cap: 50000, density: 0.26, dpr: 1.25 },
-    high: { cap: 34000, density: 0.22, dpr: 1.15 },
-    mid: { cap: 22000, density: 0.17, dpr: 1.0 },
-    low: { cap: 11000, density: 0.12, dpr: 0.85 },
+    ultra: { cap: 50000, density: 0.26, dpr: 3.0, maxPixels: 8.3e6 },
+    high: { cap: 34000, density: 0.22, dpr: 3.0, maxPixels: 8.3e6 },
+    mid: { cap: 22000, density: 0.17, dpr: 2.5, maxPixels: 4.2e6 },
+    low: { cap: 11000, density: 0.12, dpr: 2.0, maxPixels: 2.6e6 },
   };
 
   const tier = TIERS[forced] || TIERS[quality.tier] || TIERS.high;
   FW.density = tier.density;
+
+  // ?dpr=3 可以绕过档位上限，用来在 1080p 屏幕上验证 4K 管线
+  const dprParam = parseFloat((location.search.match(/[?&]dpr=([\d.]+)/) || [])[1]);
 
   const theme = FW.theme();
   const cam = new FW.Camera();
@@ -3178,12 +3203,21 @@ window.FW.SHADERS = {};</script>
 
   const show = new FW.Show({ ps, cam, audio: FW.CONFIG.music === false ? null : audio });
 
-  let dpr = Math.min(window.devicePixelRatio || 1, tier.dpr);
+  function computeDpr(cw, ch) {
+    const device = dprParam > 0 ? dprParam : (window.devicePixelRatio || 1);
+    let d = dprParam > 0 ? Math.min(3, device) : Math.min(device, tier.dpr);
+    const px = Math.max(1, cw * ch);
+    if (px * d * d > tier.maxPixels) d = Math.sqrt(tier.maxPixels / px);
+    return Math.max(0.7, Math.min(3, d));
+  }
+
+  let dpr = computeDpr(canvas.clientWidth || 1, canvas.clientHeight || 1);
 
   function resize() {
-    const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
-    const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
-    renderer.resize(w, h);
+    const cw = Math.max(1, canvas.clientWidth);
+    const ch = Math.max(1, canvas.clientHeight);
+    dpr = computeDpr(cw, ch);
+    renderer.resize(Math.floor(cw * dpr), Math.floor(ch * dpr));
   }
 
   window.addEventListener('resize', resize, { passive: true });
@@ -3289,8 +3323,12 @@ window.FW.SHADERS = {};</script>
 
   // 首帧时 clientWidth 可能还是 0，尺寸会停在 1x1；每帧校正一次
   function syncSize() {
-    const cw = Math.floor(canvas.clientWidth * dpr);
-    const ch = Math.floor(canvas.clientHeight * dpr);
+    const cwCss = Math.max(1, canvas.clientWidth);
+    const chCss = Math.max(1, canvas.clientHeight);
+    const d = computeDpr(cwCss, chCss);
+    const cw = Math.floor(cwCss * d);
+    const ch = Math.floor(chCss * d);
+    if (d !== dpr) dpr = d;
     if (cw > 0 && ch > 0 && (cw !== renderer.w || ch !== renderer.h)) {
       renderer.resize(cw, ch);
     }
